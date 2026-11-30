@@ -19,6 +19,9 @@
     importGo: ['Importer le rapport', 'Raporu içe aktar', 'Import report'],
     jsonHint: ['Collez ici le JSON exporté depuis Motor Design Pro.', 'Motor Design Pro\'dan dışa aktarılan JSON\'u buraya yapıştırın.', 'Paste the JSON exported from Motor Design Pro here.'],
     badJson: ['JSON invalide ou rapport non reconnu.', 'Geçersiz JSON veya tanınmayan rapor.', 'Invalid JSON or unrecognized report.'],
+    fileLbl: ['Rapport Motor Design Pro en PDF (imprimer / enregistrer en PDF depuis MDP) ou fichier JSON :', 'Motor Design Pro raporu PDF (MDP\'den PDF olarak yazdır / kaydet) veya JSON dosyası:', 'Motor Design Pro report as PDF (print / save as PDF from MDP) or JSON file:'],
+    pdfNoData: ['PDF lu, mais caractéristiques non trouvées - utilisez le JSON.', 'PDF okundu ama değerler bulunamadı - JSON kullanın.', 'PDF read, but ratings not found - use the JSON.'],
+    importedAs: ['Rapport lu depuis le PDF :', 'PDF\'den okunan rapor:', 'Report read from PDF:'],
     needAll: ['Remplissez puissance, pôles, tension et vitesse (et fréquence).', 'Güç, kutup, gerilim ve hızı (ve frekansı) doldurun.', 'Fill in power, poles, voltage and speed (and frequency).'],
     step2: ['2. Simulation FEA', '2. FEA Benzetimi', '2. FEA simulation'],
     mesh: ['Maillage', 'Kafes', 'Mesh'],
@@ -85,7 +88,7 @@
         fld('kW', t('power'), 'ex. 3') + fld('poles', t('poles'), 'ex. 4') + fld('V', t('volt'), 'ex. 380') + fld('n', t('speed'), 'ex. 1450') + '<span id="fw">' + fld('f', t('freq'), 'ex. 50') + '</span></div>' +
         '<button class="go" id="goA">' + t('calc') + '</button>';
     } else {
-      h += '<p class="hint">' + t('jsonHint') + '</p><textarea id="jsonIn" spellcheck="false"></textarea><button class="go" id="goJ">' + t('importGo') + '</button>';
+      h += '<p class="hint">' + t('fileLbl') + '</p><input type="file" id="fileIn" accept=".pdf,.json,application/pdf,application/json" style="color:#9fb3c8;margin:4px 0 10px"><p class="hint">' + t('jsonHint') + '</p><textarea id="jsonIn" spellcheck="false"></textarea><button class="go" id="goJ">' + t('importGo') + '</button>';
     }
     h += '<p id="err" class="err"></p>';
     $('step1').innerHTML = h;
@@ -95,7 +98,7 @@
       $('kind').onchange = function () { TYPE = $('kind').value; $('fw').style.display = TYPE === 'im' ? '' : 'none' };
       $('fw').style.display = TYPE === 'im' ? '' : 'none';
       $('goA').onclick = runAnalytic;
-    } else $('goJ').onclick = importJson;
+    } else { $('goJ').onclick = importJson; $('fileIn').onchange = function (e) { if (e.target.files && e.target.files[0]) importFile(e.target.files[0]) }; }
   }
   function runAnalytic() {
     var kW = num('kW'), poles = num('poles'), V = num('V'), n = num('n'), f = num('f');
@@ -110,13 +113,92 @@
       M = null; drawStep2(); $('res').innerHTML = ''; window.scrollTo(0, document.body.scrollHeight);
     } catch (e) { $('err').textContent = t('errRun') + e.message }
   }
-  function importJson() {
-    var txt = $('jsonIn').value.trim(), o;
-    try { o = JSON.parse(txt) } catch (e) { $('err').textContent = t('badJson'); return }
+  function b64decUtf8(s) { var bin = atob(s), b = new Uint8Array(bin.length), i; for (i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i); return new TextDecoder().decode(b); }
+  function payloadFromText(str) {
+    var m, out = '', re = /\(MJ>([A-Za-z0-9+/=]*)\)\s*Tj/g;
+    while ((m = re.exec(str))) out += m[1];
+    if (out) return b64decUtf8(out);
+    return str;
+  }
+  function acceptReport(o) {
     var res = o && (o.result || o), kind = o && (o.kind || (o.result && o.result.inp && o.result.inp.kind));
-    if (!res || !res.inp || !(res.D > 0) || !(res.Ss > 0)) { $('err').textContent = t('badJson'); return }
+    if (!res || !res.inp || !(res.D > 0) || !(res.Ss > 0)) { $('err').textContent = t('badJson'); return false }
     if (kind === 'im' || res.inp.kind === 'im' || res.Sr > 0) TYPE = 'im'; else TYPE = 'pmsm';
     R = res; $('err').textContent = ''; M = null; drawStep2(); $('res').innerHTML = '';
+    return true;
+  }
+  function importJson() {
+    var o;
+    try { o = JSON.parse(payloadFromText($('jsonIn').value.trim())) } catch (e) { $('err').textContent = t('badJson'); return }
+    acceptReport(o);
+  }
+  function importFile(f) {
+    $('err').textContent = '';
+    var rd = new FileReader();
+    rd.onload = function () {
+      var b = new Uint8Array(rd.result);
+      if (b.length > 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) { importPdf(b); return; }
+      try {
+        var s = '', CH = 32768, i;
+        for (i = 0; i < b.length; i += CH) s += String.fromCharCode.apply(null, b.subarray(i, i + CH));
+        acceptReport(JSON.parse(payloadFromText(s)));
+      } catch (e) { $('err').textContent = t('badJson'); }
+    };
+    rd.onerror = function () { $('err').textContent = t('badJson'); };
+    rd.readAsArrayBuffer(f);
+  }
+  function pdfTextLines(buf) {
+    return pdfjsLib.getDocument({ data: buf }).promise.then(function (pdf) {
+      var lines = [], p;
+      function page(p) {
+        return pdf.getPage(p).then(function (pg) {
+          return pg.getTextContent().then(function (tc) {
+            var rows = {};
+            tc.items.forEach(function (it) { var y = Math.round(it.transform[5]); (rows[y] = rows[y] || []).push(it); });
+            Object.keys(rows).sort(function (a, b) { return b - a }).forEach(function (y) {
+              lines.push(rows[y].sort(function (a, b) { return a.transform[4] - b.transform[4] }).map(function (it) { return it.str }).join(' ').replace(/\s+/g, ' ').trim());
+            });
+          });
+        });
+      }
+      var chain = Promise.resolve();
+      for (p = 1; p <= pdf.numPages; p++) (function (pp) { chain = chain.then(function () { return page(pp) }) })(p);
+      return chain.then(function () { return lines });
+    });
+  }
+  function inputsFromLines(lines) {
+    var txt = lines.join('\n'), m, o = {};
+    m = txt.match(/([\d.,]+)\s*kW\s*·\s*(\d+)\s*p\s*·\s*([\d.,]+)\s*V\s*·\s*([\d.,]+)\s*(Hz|rpm|tr\/min)/i);
+    if (m) {
+      o.kW = parseFloat(m[1].replace(',', '.')); o.poles = parseInt(m[2], 10); o.V = parseFloat(m[3].replace(',', '.'));
+      if (/hz/i.test(m[5])) o.f = parseFloat(m[4].replace(',', '.')); else o.n = parseFloat(m[4].replace(',', '.'));
+    } else {
+      var g = function (re) { var q = re.exec(txt); return q ? parseFloat(q[1].replace(',', '.')) : 0; };
+      o.kW = g(/([\d.,]+)\s*kW/i); o.V = g(/([\d.,]+)\s*V\s*[·\n]/); o.f = g(/([\d.,]+)\s*Hz/i); o.n = g(/([\d.,]+)\s*(?:tr\/min|rpm)/i);
+      var pm2 = txt.match(/(\d+)\s*p\s*·/); o.poles = pm2 ? parseInt(pm2[1], 10) : 0;
+    }
+    if (!o.n) { var mn = txt.match(/([\d.,]+)\s*(?:tr\/min|rpm)/i); if (mn) o.n = parseFloat(mn[1].replace(',', '.')); }
+    o.kind = /(\bpmsm\b|\bbldc\b|brushless|aimants?|mıknatıs|magnets?\b)/i.test(txt) ? 'pmsm' : 'im';
+    return o;
+  }
+  function importPdf(b) {
+    if (!window.pdfjsLib) { $('err').textContent = t('pdfNoData'); return }
+    pdfTextLines(b).then(function (lines) {
+      try {
+        var inp = inputsFromLines(lines);
+        if (!(inp.kW > 0) || !(inp.poles > 0) || !(inp.V > 0) || (inp.kind === 'im' && (!(inp.f > 0) || !(inp.n > 0)))) { $('err').textContent = t('pdfNoData'); return }
+        var r;
+        if (inp.kind === 'im') {
+          var au = Eng.autoIM ? Eng.autoIM({ kW: inp.kW, poles: inp.poles, V: inp.V, f: inp.f, conn: 'auto', rotorMat: 'Al', steel: 'M19_24G', speed: inp.n }) : null;
+          r = au && au.best ? au.best.r : Eng.designIM({ kW: inp.kW, poles: inp.poles, V: inp.V, f: inp.f, conn: 'auto', rotorMat: 'Al', steel: 'M19_24G', speed: inp.n });
+        } else r = Eng.designPM({ kind: 'pmsm', kW: inp.kW, poles: inp.poles, V: inp.V, n: inp.n });
+        if (!r || r.fail) { $('err').textContent = t('pdfNoData'); return }
+        TYPE = inp.kind === 'im' ? 'im' : 'pmsm';
+        R = r; M = null; drawStep2();
+        $('res').innerHTML = '<p class="hint">' + t('importedAs') + ' ' + inp.kW + ' kW · ' + inp.poles + 'p · ' + inp.V + ' V' + (inp.f ? ' · ' + inp.f + ' Hz' : '') + (inp.n ? ' · ' + inp.n + ' rpm' : '') + '</p>';
+        $('err').textContent = '';
+      } catch (e) { $('err').textContent = t('pdfNoData'); }
+    }, function () { $('err').textContent = t('pdfNoData'); });
   }
   /* ---------- step 2: FEA ---------- */
   function drawStep2() {
