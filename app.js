@@ -6,7 +6,7 @@
     sub: ['Simulation électromagnétique 2D simplifiée, sur appareil', 'Basitleştirilmiş 2D elektromanyetik benzetim, cihaz üzerinde', 'Simplified 2D electromagnetic simulation, on device'],
     step1: ['1. Machine', '1. Makine', '1. Machine'],
     srcParams: ['Paramètres', 'Parametreler', 'Parameters'],
-    srcJson: ['Rapport MDP (JSON)', 'MDP raporu (JSON)', 'MDP report (JSON)'],
+    srcJson: ['Rapport PDF', 'PDF raporu', 'PDF report'],
     mtype: ['Type de machine', 'Makine tipi', 'Machine type'],
     im: ['Asynchrone (cage)', 'Asenkron (kafesli)', 'Induction (squirrel cage)'],
     pmsm: ['Synchrone à aimants (PMSM)', 'Mıknatıslı senkron (PMSM)', 'Permanent magnet (PMSM)'],
@@ -19,8 +19,9 @@
     importGo: ['Importer le rapport', 'Raporu içe aktar', 'Import report'],
     jsonHint: ['Collez ici le JSON exporté depuis Motor Design Pro.', 'Motor Design Pro\'dan dışa aktarılan JSON\'u buraya yapıştırın.', 'Paste the JSON exported from Motor Design Pro here.'],
     badJson: ['JSON invalide ou rapport non reconnu.', 'Geçersiz JSON veya tanınmayan rapor.', 'Invalid JSON or unrecognized report.'],
-    fileLbl: ['Rapport Motor Design Pro en PDF (imprimer / enregistrer en PDF depuis MDP) ou fichier JSON :', 'Motor Design Pro raporu PDF (MDP\'den PDF olarak yazdır / kaydet) veya JSON dosyası:', 'Motor Design Pro report as PDF (print / save as PDF from MDP) or JSON file:'],
-    pdfNoData: ['PDF lu, mais caractéristiques non trouvées - utilisez le JSON.', 'PDF okundu ama değerler bulunamadı - JSON kullanın.', 'PDF read, but ratings not found - use the JSON.'],
+    fileLbl: ['Rapport Motor Design Pro en PDF (depuis MDP : imprimer / enregistrer en PDF) :', 'Motor Design Pro raporu PDF olarak (MDP\'den: yazdır / PDF olarak kaydet):', 'Motor Design Pro report as PDF (from MDP: print / save as PDF):'],
+    pdfOnly: ['Seuls les fichiers PDF sont acceptés.', 'Yalnızca PDF dosyaları kabul edilir.', 'Only PDF files are accepted.'],
+    pdfNoData: ['PDF lu, mais caractéristiques non trouvées. Vérifiez que ce PDF vient bien de Motor Design Pro.', 'PDF okundu ama değerler bulunamadı. Bunun bir Motor Design Pro raporu olduğundan emin olun.', 'PDF read, but ratings not found. Make sure this PDF is a Motor Design Pro report.'],
     importedAs: ['Rapport lu depuis le PDF :', 'PDF\'den okunan rapor:', 'Report read from PDF:'],
     needAll: ['Remplissez puissance, pôles, tension et vitesse (et fréquence).', 'Güç, kutup, gerilim ve hızı (ve frekansı) doldurun.', 'Fill in power, poles, voltage and speed (and frequency).'],
     step2: ['2. Simulation FEA', '2. FEA Benzetimi', '2. FEA simulation'],
@@ -88,7 +89,7 @@
         fld('kW', t('power'), 'ex. 3') + fld('poles', t('poles'), 'ex. 4') + fld('V', t('volt'), 'ex. 380') + fld('n', t('speed'), 'ex. 1450') + '<span id="fw">' + fld('f', t('freq'), 'ex. 50') + '</span></div>' +
         '<button class="go" id="goA">' + t('calc') + '</button>';
     } else {
-      h += '<p class="hint">' + t('fileLbl') + '</p><input type="file" id="fileIn" accept=".pdf,.json,application/pdf,application/json" style="color:#9fb3c8;margin:4px 0 10px"><p class="hint">' + t('jsonHint') + '</p><textarea id="jsonIn" spellcheck="false"></textarea><button class="go" id="goJ">' + t('importGo') + '</button>';
+      h += '<p class="hint">' + t('fileLbl') + '</p><input type="file" id="fileIn" accept=".pdf,application/pdf" style="color:#9fb3c8;margin:4px 0 10px">';
     }
     h += '<p id="err" class="err"></p>';
     $('step1').innerHTML = h;
@@ -98,7 +99,7 @@
       $('kind').onchange = function () { TYPE = $('kind').value; $('fw').style.display = TYPE === 'im' ? '' : 'none' };
       $('fw').style.display = TYPE === 'im' ? '' : 'none';
       $('goA').onclick = runAnalytic;
-    } else { $('goJ').onclick = importJson; $('fileIn').onchange = function (e) { if (e.target.files && e.target.files[0]) importFile(e.target.files[0]) }; }
+    } else { $('fileIn').onchange = function (e) { if (e.target.files && e.target.files[0]) importFile(e.target.files[0]) }; }
   }
   function runAnalytic() {
     var kW = num('kW'), poles = num('poles'), V = num('V'), n = num('n'), f = num('f');
@@ -127,24 +128,14 @@
     R = res; $('err').textContent = ''; M = null; drawStep2(); $('res').innerHTML = '';
     return true;
   }
-  function importJson() {
-    var o;
-    try { o = JSON.parse(payloadFromText($('jsonIn').value.trim())) } catch (e) { $('err').textContent = t('badJson'); return }
-    acceptReport(o);
-  }
   function importFile(f) {
-    $('err').textContent = '';
     var rd = new FileReader();
     rd.onload = function () {
       var b = new Uint8Array(rd.result);
       if (b.length > 5 && b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46) { importPdf(b); return; }
-      try {
-        var s = '', CH = 32768, i;
-        for (i = 0; i < b.length; i += CH) s += String.fromCharCode.apply(null, b.subarray(i, i + CH));
-        acceptReport(JSON.parse(payloadFromText(s)));
-      } catch (e) { $('err').textContent = t('badJson'); }
+      $('err').textContent = t('pdfOnly');
     };
-    rd.onerror = function () { $('err').textContent = t('badJson'); };
+    rd.onerror = function () { $('err').textContent = t('pdfOnly'); };
     rd.readAsArrayBuffer(f);
   }
   function pdfTextLines(buf) {
