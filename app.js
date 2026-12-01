@@ -290,29 +290,38 @@
       OUT.gapNL = FEA.gapProfile(M, (r.D / 2 + r.Dr / 2) / 2);
       OUT.Bm = FEA.Bmag(M);
     }]);
+    // one solve per step so no single synchronous block trips the browser hang watchdog
+    var cal = { k: 0, best: null, I1: 0, Ib: 0, base: 0 };
     steps.push(['Load: rotor phase calibration', function () {
-      var phi2 = Math.atan(r.X2 / (r.R2 / r.s)), I1 = Math.SQRT2 * r.Iph, Ib = Math.SQRT2 * r.Ib, base = 2 * OUT.th0, best = null, ph, T, k;
-      for (k = 0; k < 8; k++) {
-        ph = base + k * Math.PI / 4;
-        M.applyCurrents(I1, 0, Ib, ph); FEA.solve(M, { maxIt: 35, tol: 1e-7 });
-        T = M.gapTorque(); if (!best || T > best.T) best = { ph: ph, T: T };
-      }
-      for (k = -1; k <= 1; k++) {
-        ph = best.ph + k * Math.PI / 16;
-        M.applyCurrents(I1, 0, Ib, ph); FEA.solve(M, { maxIt: 35, tol: 1e-7 });
-        T = M.gapTorque(); if (T > best.T) best = { ph: ph, T: T };
-      }
-      OUT.phiBar0 = best.ph; OUT.Tfea = best.T;
-      M.applyCurrents(I1, 0, Ib, best.ph); FEA.solve(M, { maxIt: 35, tol: 1e-7 });
+      cal.I1 = Math.SQRT2 * r.Iph; cal.Ib = Math.SQRT2 * r.Ib; cal.base = 2 * OUT.th0; cal.k = 0; cal.best = null;
+    }]);
+    var calStep = function () {
+      var ph = cal.k < 8 ? cal.base + cal.k * Math.PI / 4 : cal.best.ph + (cal.k - 9) * Math.PI / 16;
+      cal.k++;
+      M.applyCurrents(cal.I1, 0, cal.Ib, ph); FEA.solve(M, { maxIt: 35, tol: 1e-7 });
+      var T = M.gapTorque(); if (!cal.best || T > cal.best.T) cal.best = { ph: ph, T: T };
+    };
+    for (var ci = 0; ci < 11; ci++) steps.push(['Load: rotor phase calibration', calStep]);
+    steps.push(['Load: calibrated solve', function () {
+      OUT.phiBar0 = cal.best.ph; OUT.Tfea = cal.best.T;
+      M.applyCurrents(cal.I1, 0, cal.Ib, cal.best.ph); FEA.solve(M, { maxIt: 35, tol: 1e-7 });
       OUT.gapLD = FEA.gapProfile(M, (r.D / 2 + r.Dr / 2) / 2);
       OUT.BmL = FEA.Bmag(M);
     }]);
-    if (wantSweep) steps.push(['Torque vs rotor phase', function () {
-      var I1 = Math.SQRT2 * r.Iph, Ib = Math.SQRT2 * r.Ib, pts = [];
-      for (var k = 0; k < 12; k++) { var ph = OUT.phiBar0 - Math.PI / 2 + k * Math.PI / 6; M.applyCurrents(I1, 0, Ib, ph); FEA.solve(M, { maxIt: 35, tol: 1e-7 }); pts.push([k * 30 - 90, M.gapTorque()]); }
-      OUT.sweep = pts;
-      M.applyCurrents(I1, 0, Ib, OUT.phiBar0); FEA.solve(M, { maxIt: 35, tol: 1e-7 });
-    }]);
+    if (wantSweep) {
+      var sw = { k: 0, pts: [], I1: 0, Ib: 0 };
+      steps.push(['Torque vs rotor phase', function () { sw.I1 = Math.SQRT2 * r.Iph; sw.Ib = Math.SQRT2 * r.Ib; sw.k = 0; sw.pts = []; }]);
+      var swStep = function () {
+        var ph = OUT.phiBar0 - Math.PI / 2 + sw.k * Math.PI / 6;
+        M.applyCurrents(sw.I1, 0, sw.Ib, ph); FEA.solve(M, { maxIt: 35, tol: 1e-7 });
+        sw.pts.push([sw.k * 30 - 90, M.gapTorque()]); sw.k++;
+      };
+      for (var si = 0; si < 12; si++) steps.push(['Torque vs rotor phase', swStep]);
+      steps.push(['Torque vs rotor phase', function () {
+        OUT.sweep = sw.pts;
+        M.applyCurrents(sw.I1, 0, sw.Ib, OUT.phiBar0); FEA.solve(M, { maxIt: 35, tol: 1e-7 });
+      }]);
+    }
   }
   /* ---------- rendering ---------- */
   function bColor(b, bmax) {
