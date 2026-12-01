@@ -169,7 +169,8 @@
       var pm2 = txt.match(/(\d+)\s*p\s*·/); o.poles = pm2 ? parseInt(pm2[1], 10) : 0;
     }
     if (!o.n) { var mn = txt.match(/([\d.,]+)\s*(?:tr\/min|rpm)/i); if (mn) o.n = parseFloat(mn[1].replace(',', '.')); }
-    o.kind = /(\bpmsm\b|\bbldc\b|brushless|aimants?|mıknatıs|magnets?\b)/i.test(txt) ? 'pmsm' : 'im';
+    if (/asenkron|induction|asynchron|kafesli|squirrel|monophas|tek faz/i.test(txt)) o.kind = 'im';
+    else o.kind = /(\bpmsm\b|\bbldc\b|brushless|fırçasız|aimants?|sabit mıknatıs|\bmıknatıs(lı|lar)?\b|magnets?\b|permanent magnet)/i.test(txt) ? 'pmsm' : 'im';
     return o;
   }
   function importPdf(b) {
